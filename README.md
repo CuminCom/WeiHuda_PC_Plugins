@@ -24,7 +24,7 @@ cargo build --locked --release --manifest-path evaluation/Cargo.toml --target wa
 
 The desktop app's `scripts/plugin-package.ps1` builds this crate when a maintainer explicitly packages the plugin. It defaults to the sibling checkout at `../WeiHuda_PC_Plugins/evaluation`, or accepts `-PluginSource` for another location.
 
-The repository has been created for the first plugin. No catalog or installable package is published yet.
+The first installable plugin release, `v1.0.0`, is published with its signed package and catalog. Users install it through the WeiHuda_PC desktop app plugin center.
 ## Signed release assets
 
 `catalog-entry.json` contains public display metadata for the evaluation plugin. The desktop app repository provides `scripts/build-plugin-release.ps1`; run it from that repository root:
