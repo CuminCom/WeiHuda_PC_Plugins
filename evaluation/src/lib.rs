@@ -89,11 +89,7 @@ fn handle_ui(app: &mut App, event: &Value) {
     if app.waiting_request.is_some() || app.submit_pending { return; }
     if app.result_unknown && id != "query-tasks" && id != "back" && !id.starts_with("expand-course:") { return; }
     match (id, action) {
-        ("query-tasks", "click") => {
-            app.tasks.clear(); app.courses.clear(); app.selected.clear(); app.drafts.clear(); app.expanded=None;
-            app.notice="正在查询本学期评价课程…".into(); app.tone="info";
-            app.read("listTasks",json!({"xnxq":app.xnxq,"pjfs":app.pjfs}));
-        }
+        ("query-tasks", "click") => refresh_tasks(app),
         ("back", "click") => app.expanded=None,
         ("show-ratings", "click") => app.show_ratings=true,
         ("close-ratings", "click") => app.show_ratings=false,
@@ -187,9 +183,15 @@ fn scope_for(app: &App,cid:&str) -> Option<(String,Vec<String>)> {
     let scope=app.courses.iter().filter(|c|c["taskId"]==task).filter_map(course_id).filter(|id|app.selected.contains(id)).collect();
     Some((task,scope))
 }
+fn refresh_tasks(app:&mut App) {
+    app.tasks.clear(); app.courses.clear(); app.selected.clear(); app.drafts.clear(); app.expanded=None;
+    app.staged.clear(); app.finished_tasks.clear(); app.result_unknown=false;
+    app.load_index=0; app.submit_pending=false; app.in_flight_final=false; app.in_flight_course=None;
+    app.notice="正在重新查询学校评价状态…".into(); app.tone="info";
+    app.read("listTasks",json!({"xnxq":app.xnxq,"pjfs":app.pjfs}));
+}
 fn finish_stage_only(app:&mut App) {
-    app.submit_pending=false; app.in_flight_final=false; app.in_flight_course=None;
-    app.notice="学校已确认课程暂存；任务尚未最终提交".into(); app.tone="success";
+    refresh_tasks(app);
 }
 fn stage_next(app:&mut App) {
     if let Some(cid)=app.selected.iter().find(|id|!app.staged.contains(id)).cloned() {
