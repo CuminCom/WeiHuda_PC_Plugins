@@ -12,4 +12,16 @@ This repository is separate from the desktop application's update releases. The 
 - Do not ask third-party plugin authors to handle the maintainer signing key.
 - Do not publish a package until the desktop client has verified catalog signature, package digest, manifest signature, and installation.
 
+## Plugin source
+
+The first plugin's Rust/Wasm source is in `evaluation/`. The desktop app repository contains the plugin center, sandbox runtime, typed host capabilities, package verification, and installation flow; this repository owns the plugin crate and its releases.
+
+Build the Wasm module from this repository root with:
+
+```powershell
+cargo build --locked --release --manifest-path evaluation/Cargo.toml --target wasm32-unknown-unknown
+```
+
+The desktop app's `scripts/plugin-package.ps1` builds this crate when a maintainer explicitly packages the plugin. It defaults to the sibling checkout at `../WeiHuda_PC_Plugins/evaluation`, or accepts `-PluginSource` for another location.
+
 The repository has been created for the first plugin. No catalog or installable package is published yet.
