@@ -307,7 +307,10 @@ fn emit_json(value: Value) {
     let ptr=alloc(bytes.len() as u32); if ptr==0 { return; }
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(),ptr as *mut u8,bytes.len()); let _ = write_output(ptr,bytes.len() as u32); emit(ptr,bytes.len() as u32); }
 }
-fn emit_view(title: &str, nodes: Vec<Value>) { emit_json(json!({"protocol":1,"type":"plugin.view","view":{"protocol":1,"title":title,"nodes":nodes}})); }
+fn view_payload(title: &str, nodes: Vec<Value>) -> Value {
+    json!({"protocol":1,"type":"plugin.view","view":{"protocol":1,"title":title,"showTitle":false,"nodes":nodes}})
+}
+fn emit_view(title: &str, nodes: Vec<Value>) { emit_json(view_payload(title, nodes)); }
 fn render() {
     let Ok(state)=APP.lock() else { return; };
     let Some(app)=state.as_ref() else { return; };
@@ -316,6 +319,7 @@ fn render() {
 
 fn view_nodes(app:&App)->Vec<Value> {
     let mut nodes=vec![json!({"type":"notice","tone":app.tone,"text":app.notice})];
+    if app.stage_only { nodes.push(json!({"type":"notice","tone":"warning","text":"测试模式：允许逐门暂存，绝不执行任务最终提交；暂存不能撤销。只勾选本次要暂存的课程，并至少修改一个评价项。"})); }
     let busy=app.submit_pending || app.waiting_request.is_some();
     if let Some(course)=app.expanded.as_ref().and_then(|id|app.courses.iter().find(|c|c["id"]==id.as_str())) {
         let cid=course_id(course).unwrap_or_default();
@@ -383,6 +387,14 @@ mod tests {
             {"id":"choice","title":"维度","required":true,"choices":[{"code":"同意","weight":"80"},{"code":"不同意","weight":20}]},
             {"id":"text","title":"文字","choices":[]}
         ]})
+    }
+
+    #[test]
+    fn emitted_view_declares_title_hidden() {
+        let payload = view_payload("湖南大学期终评教", vec![]);
+        assert_eq!(payload["type"], "plugin.view");
+        assert_eq!(payload["view"]["title"], "湖南大学期终评教");
+        assert_eq!(payload["view"]["showTitle"], false);
     }
 
     #[test]
