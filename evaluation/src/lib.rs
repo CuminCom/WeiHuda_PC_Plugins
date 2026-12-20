@@ -229,11 +229,10 @@ fn handle_result(app:&mut App,msg:&Value) {
     if app.waiting_request.as_deref()!=msg["requestId"].as_str() {return;}
     app.waiting_request=None;
     if msg["ok"].as_bool()!=Some(true) {
-        let was_final=app.in_flight_final;
         let was_write=app.submit_pending;
         let cancelled=msg.pointer("/error/code").and_then(Value::as_str)==Some("USER_CANCELLED");
         app.in_flight_course=None; app.in_flight_final=false; app.submit_pending=false;
-        if is_unknown_write_result(msg) || (was_final && !cancelled) {
+        if is_unknown_write_result(msg) {
             app.result_unknown=true;
             app.notice="结果未知，请重新查询学校状态后再开始新批次".into(); app.tone="error";
         } else {
@@ -483,8 +482,9 @@ mod tests {
         stage_next(&mut app);
         assert!(!app.submit_pending);
         assert!(!app.in_flight_final);
-        assert_eq!(app.notice, "学校已确认课程暂存；任务尚未最终提交");
-        assert_eq!(app.staged, ["course-1"]);
+        assert_eq!(app.notice, "正在重新查询学校评价状态…");
+        assert!(app.staged.is_empty());
+        assert!(app.selected.is_empty());
     }
 
     #[test]
@@ -504,6 +504,23 @@ mod tests {
         assert_eq!(app.staged, ["course-1"]);
     }
 
+    #[test]
+    fn deterministic_final_submit_error_keeps_batch_retryable() {
+        let mut app = stage_only_app();
+        app.stage_only = false;
+        app.in_flight_final = true;
+        app.waiting_request = Some("eval-1".into());
+        let result = json!({
+            "requestId":"eval-1", "ok":false,
+            "error":{"code":"eval-submit:batch","message":"批次校验失败"}
+        });
+        handle_result(&mut app, &result);
+        assert!(!app.result_unknown);
+        assert!(!app.submit_pending);
+        assert!(!app.notice.contains("结果未知"));
+        assert!(app.notice.contains("批次校验失败"));
+        assert_eq!(app.staged, ["course-1"]);
+    }
     #[test]
     fn unknown_result_prefix_in_message_is_recognized() {
         assert!(is_unknown_write_result(&json!({"error":{"message":"evaluation-write-result-unknown: connection lost"}})));

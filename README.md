@@ -1,8 +1,8 @@
 # WeiHuda_PC_Plugins
 
-This repository contains the plugin runtime source distributed through the [WeiHuda_PC desktop client](https://github.com/CuminCom/WeiHuda_PC). The current formal plugin release is **v1.0.1**. Its source is maintained here; the desktop application's plugin center, sandbox runtime, typed host capabilities, package verification, and installation flow are maintained in the main client repository.
+This repository contains the plugin runtime source distributed through the [WeiHuda_PC desktop client](https://github.com/CuminCom/WeiHuda_PC). The current formal plugin release is **v1.0.2**. Its source is maintained here; the desktop application's plugin center, sandbox runtime, typed host capabilities, package verification, and installation flow are maintained in the main client repository.
 
-The evaluation plugin v1.0.1 is available from the plugin center in the Windows app. Users can install it there and manually check the plugin catalog for updates. Plugin releases are separate from desktop application releases.
+The evaluation plugin v1.0.2 is available from the plugin center in the Windows app. Users can install it there and manually check the plugin catalog for updates. Plugin releases are separate from desktop application releases.
 
 ## Source and version
 
