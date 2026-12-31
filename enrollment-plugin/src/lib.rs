@@ -99,12 +99,15 @@ impl App {
     }
 
     fn add_sections(&mut self) -> Result<(), &'static str> {
-        let ids = self.input.split(|ch: char| ch.is_whitespace() || ",，、;；".contains(ch)).filter(|id| !id.is_empty());
+        let mut ids = self.input.split(|ch: char| ch.is_whitespace() || ",，、;；".contains(ch)).filter(|id| !id.is_empty()).peekable();
+        if ids.peek().is_none() {
+            return Err("请输入完整教学班编号，例如 TB001WY24Ⅱ-576。");
+        }
         let mut seen: BTreeSet<&str> = self.draft.sections.iter().map(|section| section.id.as_str()).collect();
         let mut additions = Vec::new();
         for id in ids {
             if !valid_id(id) {
-                return Err("请输入完整教学班编号，例如 TB001WY24Ⅱ-01。");
+                return Err("请输入完整教学班编号，例如 TB001WY24Ⅱ-576。");
             }
             if seen.insert(id) {
                 additions.push(Section { id: id.to_owned(), note: String::new() });
@@ -279,27 +282,56 @@ impl App {
         let sections: Vec<_> = self.draft.sections.iter().map(|section| {
             json!({"id":section.id,"label":section.id,"note":section.note})
         }).collect();
-        let mut nodes = vec![
-            json!({"type":"heading","level":3,"text":"课程列表"}),
-            json!({"type":"field","id":"section-input","label":"完整教学班编号","value":self.input,"multiline":true,"disabled":locked}),
-            button("add-sections", "添加教学班", locked || self.input.trim().is_empty()),
-            json!({"type":"sortable-list","id":"course-list","items":sections,"noteLimit":NOTE_LIMIT,"disabled":locked}),
-            json!({"type":"heading","level":3,"text":"执行设置"}),
-            json!({"type":"field","id":"opening","label":"开始时间","value":self.draft.opening,"inputType":"datetime-local","disabled":locked}),
-            button("confirm-plan", "核对并确认计划", locked || self.saving || self.save_error || sections.is_empty() || self.draft.start_ms.is_none()),
+        let count = sections.len();
+        let mut priority = vec![
+            json!({
+                "type":"field","id":"section-input","label":"完整教学班编号",
+                "description":"填写选课页面「通知单编号」一列的完整编号。比如 TB001WY24Ⅱ 是课程编号，TB001WY24Ⅱ-576 对应该课程的一个教学班。",
+                "value":self.input,"placeholder":"例如 TB001WY24Ⅱ-576，每行一个，也可用逗号分隔",
+                "multiline":true,"disabled":locked
+            }),
+            json!({"type":"button","id":"add-sections","label":"添加教学班","action":"click","appearance":"primary","disabled":locked}),
         ];
         if self.at_note_limit {
-            nodes.push(notice("info", &format!("备注已达到 {NOTE_LIMIT} 字上限。")));
+            priority.push(notice("info", &format!("备注已达到 {NOTE_LIMIT} 字上限。")));
         }
         if self.draft_error {
-            nodes.push(button("retry-draft", "重试读取草稿", self.loading));
+            priority.push(button("retry-draft", "重试读取草稿", self.loading));
         }
         if self.save_error {
-            nodes.push(button("retry-save", "重试保存草稿", self.saving));
+            priority.push(button("retry-save", "重试保存草稿", self.saving));
         }
         if let Some(text) = &self.notice {
-            nodes.push(notice("info", text));
+            priority.push(notice("info", text));
         }
+        if count > 0 {
+            let sort_help = if self.active() {
+                "已锁定确认时的顺序。要调整优先级，请先取消计划。"
+            } else {
+                "按住课程左侧的拖动手柄调整顺序，也可点右侧箭头。"
+            };
+            priority.push(json!({"type":"text","text":sort_help}));
+        }
+        priority.push(json!({"type":"sortable-list","id":"course-list","items":sections,"noteLimit":NOTE_LIMIT,"disabled":locked}));
+        if count == 0 {
+            priority.push(json!({"type":"text","text":"输入带班次后缀的编号。重复教学班自动去除，同课不同班次可以保留。"}));
+        }
+        let execution = vec![
+            json!({"type":"text","text":"使用本机时间。请保持微湖大打开，关闭或切换账号会取消本次计划。"}),
+            json!({"type":"field","id":"opening","label":"选课系统开放时间","value":self.draft.opening,"inputType":"datetime-local","disabled":locked}),
+            json!({
+                "type":"button","id":"confirm-plan","label":"核对并确认计划","action":"click",
+                "appearance":"primary","fullWidth":true,
+                "disabled":locked || self.saving || self.save_error || count == 0 || self.draft.start_ms.is_none()
+            }),
+            json!({"type":"text","text":"实际选课结果以学校回执及本人已选记录为准。"}),
+        ];
+        let mut nodes = vec![
+            json!({"type":"panels","panels":[
+                {"title":"优先列表","count":count,"items":priority},
+                {"title":"执行设置","items":execution}
+            ]}),
+        ];
         nodes.push(json!({"type":"heading","level":3,"text":"选课状态"}));
         let busy = self.operation.is_some();
         let mut actions = vec![button("read-state", "刷新状态", self.state_pending), button("verify-login", "验证教务登录", busy || self.active())];

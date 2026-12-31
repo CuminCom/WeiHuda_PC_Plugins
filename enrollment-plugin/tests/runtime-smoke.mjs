@@ -34,7 +34,9 @@ function dispatch(event) {
 const result = (requestId, value) => dispatch({type: 'host.capability.result', requestId, ok: true, value});
 const ui = (controlId, action, value) => dispatch({type: 'host.ui.event', controlId, action, value});
 const view = () => messages.findLast(message => message.type === 'plugin.view').view;
-const node = id => view().nodes.find(item => item.id === id);
+const allNodes = () => view().nodes.flatMap(item =>
+  item.type === 'panels' ? item.panels.flatMap(panel => panel.items) : [item]);
+const node = id => allNodes().find(item => item.id === id);
 const request = operation => messages.findLast(message => message.operation === operation);
 
 wasm.plugin_start();
@@ -45,12 +47,27 @@ result('load', null);
 dispatch({type: 'host.capability.changed', capability: 'campus.enrollment.read'});
 result('state', {phase: 'idle', rows: []});
 
+const panels = () => view().nodes[0].panels;
+assert.deepEqual(panels().map(panel => panel.title), ['优先列表', '执行设置']);
+assert.equal(panels()[0].count, 0);
+assert.match(node('section-input').description, /通知单编号/);
+assert.match(node('section-input').placeholder, /TB001WY24Ⅱ-576/);
+assert.equal(node('opening').label, '选课系统开放时间');
+assert.equal(node('add-sections').appearance, 'primary');
+assert.equal(node('add-sections').disabled, false);
+assert.equal(node('confirm-plan').appearance, 'primary');
+assert.equal(node('confirm-plan').fullWidth, true);
+assert.equal(node('confirm-plan').disabled, true);
+ui('add-sections', 'click');
+assert.ok(allNodes().some(item => item.text === '请输入完整教学班编号，例如 TB001WY24Ⅱ-576。'));
+assert.equal(request('saveDraft'), undefined);
 ui('section-input', 'change', 'TB001WY24Ⅱ-01，TB001WY24Ⅱ-01 TB001WY24Ⅱ-02\nTB002WY24Ⅱ-01');
 ui('add-sections', 'click');
 result('save', null);
 assert.deepEqual(node('course-list').items.map(item => item.id), ['TB001WY24Ⅱ-01', 'TB001WY24Ⅱ-02', 'TB002WY24Ⅱ-01']);
+assert.equal(panels()[0].count, 3);
 
-const limitNotice = () => view().nodes.some(item => item.text === '备注已达到 25 字上限。');
+const limitNotice = () => allNodes().some(item => item.text === '备注已达到 25 字上限。');
 ui('course-list', 'note', {id: 'TB001WY24Ⅱ-02', note: '中'.repeat(25)});
 assert.equal(limitNotice(), true);
 ui('course-list', 'note', {id: 'TB001WY24Ⅱ-02', note: '中'.repeat(24)});
