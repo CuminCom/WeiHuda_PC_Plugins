@@ -1,0 +1,7 @@
+{
+  "id": "hnu-course-enrollment",
+  "name": "选课助手",
+  "version": "0.2.1",
+  "abi": 1,
+  "permissions": ["ui", "storage_local", "enrollment_read", "enrollment_submit"]
+}
