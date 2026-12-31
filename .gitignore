@@ -1,0 +1,17 @@
+/AGENTS.md
+graphify-out/
+target/
+release/
+artifacts/
+*.wasm
+*.whpkg
+catalog-unsigned.json
+
+.env
+.env.*
+!.env.example
+*.dpapi
+*.key
+*.pem
+*.pfx
+*.log
