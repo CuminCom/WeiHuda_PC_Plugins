@@ -50,7 +50,6 @@ struct App {
     input: String,
     state: Value,
     notice: Option<String>,
-    at_note_limit: bool,
     school_status: Option<Value>,
     loading: bool,
     saving: bool,
@@ -101,19 +100,19 @@ impl App {
     fn add_sections(&mut self) -> Result<(), &'static str> {
         let mut ids = self.input.split(|ch: char| ch.is_whitespace() || ",，、;；".contains(ch)).filter(|id| !id.is_empty()).peekable();
         if ids.peek().is_none() {
-            return Err("请输入完整教学班编号，例如 TB001WY24Ⅱ-576。");
+            return Err("请填写教学班编号。");
         }
         let mut seen: BTreeSet<&str> = self.draft.sections.iter().map(|section| section.id.as_str()).collect();
         let mut additions = Vec::new();
         for id in ids {
             if !valid_id(id) {
-                return Err("请输入完整教学班编号，例如 TB001WY24Ⅱ-576。");
+                return Err("请输入带班次后缀的编号，如 TB001WY24Ⅱ-576。");
             }
             if seen.insert(id) {
                 additions.push(Section { id: id.to_owned(), note: String::new() });
             }
             if seen.len() > MAX_SECTIONS {
-                return Err("课程列表最多可添加 50 个教学班。");
+                return Err("最多添加 50 个教学班。");
             }
         }
         self.draft.sections.extend(additions);
@@ -132,9 +131,7 @@ impl App {
             }
             "note" => {
                 let Some(note) = value["note"].as_str() else { return false };
-                let note: String = note.chars().take(NOTE_LIMIT).collect();
-                self.at_note_limit = note.chars().count() == NOTE_LIMIT;
-                self.draft.sections[index].note = note;
+                self.draft.sections[index].note = note.chars().take(NOTE_LIMIT).collect();
             }
             "remove" => { self.draft.sections.remove(index); }
             _ => return false,
@@ -152,7 +149,6 @@ impl App {
     }
 
     fn handle_ui(&mut self, event: &Value, messages: &mut Vec<Value>) {
-        self.at_note_limit = false;
         let id = event["controlId"].as_str().unwrap_or_default();
         let action = event["action"].as_str().unwrap_or_default();
         let value = &event["value"];
@@ -212,6 +208,7 @@ impl App {
         let request_id = event["requestId"].as_str().unwrap_or_default();
         let ok = event["ok"] == true;
         let value = &event["value"];
+        let has_phase = value["phase"].as_str().is_some_and(|phase| !phase.is_empty());
         let error = || event["error"]["message"].as_str().unwrap_or("操作未完成，请重试。").to_owned();
         match request_id {
             "load" if self.loading => {
@@ -219,9 +216,6 @@ impl App {
                 self.draft_error = !ok;
                 if ok {
                     self.draft = Draft::load(value);
-                    self.notice = None;
-                } else {
-                    self.notice = Some(format!("无法读取本地草稿。{}", error()));
                 }
             }
             "save" if self.saving => {
@@ -230,7 +224,6 @@ impl App {
                     self.save(messages);
                 } else if !ok {
                     self.save_error = true;
-                    self.notice = Some(format!("本地草稿未保存。{}", error()));
                 }
             }
             "state" if self.state_pending => {
@@ -238,8 +231,8 @@ impl App {
                 if std::mem::take(&mut self.state_dirty) {
                     self.request_state(messages);
                 } else {
-                    self.state_error = !ok;
-                    if ok {
+                    self.state_error = !ok || !has_phase;
+                    if !self.state_error {
                         self.state = value.clone();
                         self.state_loaded = true;
                     }
@@ -247,9 +240,10 @@ impl App {
             }
             op if self.operation == Some(op) => {
                 self.operation = None;
-                if ok && value["phase"].is_string() {
+                if ok && has_phase {
                     self.state = value.clone();
                     self.state_loaded = true;
+                    self.state_error = false;
                     self.state_dirty = self.state_pending;
                 } else if !ok {
                     self.notice = Some(error());
@@ -286,46 +280,39 @@ impl App {
         let mut priority = vec![
             json!({
                 "type":"field","id":"section-input","label":"完整教学班编号",
-                "description":"填写选课页面「通知单编号」一列的完整编号。比如 TB001WY24Ⅱ 是课程编号，TB001WY24Ⅱ-576 对应该课程的一个教学班。",
-                "value":self.input,"placeholder":"例如 TB001WY24Ⅱ-576，每行一个，也可用逗号分隔",
+                "description":"从学校选课页面复制“通知单编号”。",
+                "value":self.input,"placeholder":"如 TB001WY24Ⅱ-576；每行一个或用逗号分隔",
                 "multiline":true,"disabled":locked
             }),
             json!({"type":"button","id":"add-sections","label":"添加教学班","action":"click","appearance":"primary","disabled":locked}),
         ];
-        if self.at_note_limit {
-            priority.push(notice("info", &format!("备注已达到 {NOTE_LIMIT} 字上限。")));
-        }
         if self.draft_error {
+            priority.push(notice("warning", "草稿读取失败"));
             priority.push(button("retry-draft", "重试读取草稿", self.loading));
         }
         if self.save_error {
+            priority.push(notice("warning", "草稿保存失败"));
             priority.push(button("retry-save", "重试保存草稿", self.saving));
         }
         if let Some(text) = &self.notice {
             priority.push(notice("info", text));
         }
-        if count > 0 {
-            let sort_help = if self.active() {
-                "已锁定确认时的顺序。要调整优先级，请先取消计划。"
-            } else {
-                "按住课程左侧的拖动手柄调整顺序，也可点右侧箭头。"
-            };
-            priority.push(json!({"type":"text","text":sort_help}));
+        if count > 1 && self.active() {
+            priority.push(json!({"type":"text","text":"取消计划后可排序。"}));
         }
         priority.push(json!({"type":"sortable-list","id":"course-list","items":sections,"noteLimit":NOTE_LIMIT,"disabled":locked}));
-        if count == 0 {
-            priority.push(json!({"type":"text","text":"输入带班次后缀的编号。重复教学班自动去除，同课不同班次可以保留。"}));
+        let mut execution = vec![json!({
+            "type":"field","id":"opening","label":"选课开放时间（本机时间）","value":self.draft.opening,
+            "inputType":"datetime-local","disabled":locked
+        })];
+        if count > 0 || self.active() {
+            execution.push(json!({"type":"text","text":"关闭微湖大、退出或换号会停止后续提交。"}));
         }
-        let execution = vec![
-            json!({"type":"text","text":"使用本机时间。请保持微湖大打开，关闭或切换账号会取消本次计划。"}),
-            json!({"type":"field","id":"opening","label":"选课系统开放时间","value":self.draft.opening,"inputType":"datetime-local","disabled":locked}),
-            json!({
-                "type":"button","id":"confirm-plan","label":"核对并确认计划","action":"click",
-                "appearance":"primary","fullWidth":true,
-                "disabled":locked || self.saving || self.save_error || count == 0 || self.draft.start_ms.is_none()
-            }),
-            json!({"type":"text","text":"实际选课结果以学校回执及本人已选记录为准。"}),
-        ];
+        execution.push(json!({
+            "type":"button","id":"confirm-plan","label":"核对并确认计划","action":"click",
+            "appearance":"primary","fullWidth":true,
+            "disabled":locked || self.saving || self.save_error || count == 0 || self.draft.start_ms.is_none()
+        }));
         let mut nodes = vec![
             json!({"type":"panels","panels":[
                 {"title":"优先列表","count":count,"items":priority},
@@ -344,42 +331,59 @@ impl App {
                 nodes.push(notice("success", message));
             }
             let selected = match school["selectedCount"].as_u64() {
-                Some(count) => format!("本人已选 {count} 个教学班。"),
-                None => "暂无法读取已选结果。".to_owned(),
+                Some(count) => format!("已选 {count} 个教学班。"),
+                None => "未能读取已选记录。".to_owned(),
             };
             nodes.push(json!({"type":"text","text":selected}));
             if let Some(end_ms) = school["roundEndsAt"].as_i64() {
                 if end_ms.abs_diff(0) <= 8_640_000_000_000_000 {
-                    nodes.push(json!({"type":"datetime","label":"学校选课轮次结束时间","epochMs":end_ms}));
+                    nodes.push(json!({"type":"datetime","label":"学校轮次结束","epochMs":end_ms}));
                 }
             }
         }
         if self.state_error {
-            nodes.push(notice("warning", "状态暂时无法读取，请刷新。"));
+            nodes.push(notice("warning", "未能读取计划状态"));
+        }
+        if self.state_loaded {
+            self.render_plan_status(&mut nodes);
+        }
+        json!({"protocol":1,"type":"plugin.view","view":{"protocol":1,"title":"选课助手","showTitle":false,"nodes":nodes}})
+    }
+
+    fn render_plan_status(&self, nodes: &mut Vec<Value>) {
+        if self.state_error {
+            nodes.push(json!({"type":"text","text":"上次状态"}));
         }
         let phase = self.state["phase"].as_str().unwrap_or_default();
+        let rows = self.state["rows"].as_array().filter(|rows| !rows.is_empty());
+        let credit_limited = phase == "credit-limit" || self.state["reason"] == "credit-limit"
+            || rows.is_some_and(|rows| rows.iter().any(|row| row["status"] == "credit-limit"));
         let description = phase_label(phase);
         let message = self.state["message"].as_str().filter(|text| !text.is_empty()).unwrap_or(description);
-        let message = match self.state["creditLimit"].as_f64() {
-            Some(limit) if phase == "credit-limit" || self.state["reason"] == "credit-limit" || self.state["rows"].as_array().is_some_and(|rows| rows.iter().any(|row| row["status"] == "credit-limit")) => format!("{message}（上限 {limit} 学分）"),
+        let message = match self.state["creditLimit"].as_f64().filter(|_| credit_limited) {
+            Some(limit) => format!("{}（上限 {limit} 学分）。", message.trim_end_matches(['。', '.'])),
             _ => message.to_owned(),
         };
         nodes.push(notice("info", &message));
         if let (Some(start_ms), Some(end_ms)) = (self.state["startMs"].as_i64(), self.state["endMs"].as_i64()) {
             if start_ms >= 0 && end_ms <= 8_640_000_000_000_000 && end_ms >= start_ms {
-                nodes.push(json!({"type":"datetime","label":"计划开始时间","epochMs":start_ms}));
-                nodes.push(json!({"type":"datetime","label":"计划最晚结束时间","epochMs":end_ms}));
+                nodes.push(json!({"type":"datetime","label":"计划开始","epochMs":start_ms}));
+                nodes.push(json!({"type":"datetime","label":"计划截止","epochMs":end_ms}));
             }
         }
-        if let Some(rows) = self.state["rows"].as_array().filter(|rows| !rows.is_empty()) {
+        if let Some(rows) = rows {
+            let mut has_unconfirmed = false;
             let rows: Vec<_> = rows.iter().take(MAX_SECTIONS).filter_map(|row| {
                 let id = row["id"].as_str()?;
                 let status = row["status"].as_str().unwrap_or_default();
+                has_unconfirmed |= unconfirmed(status);
                 Some(json!({"id":id,"cells":[id, status_label(status)]}))
             }).collect();
             nodes.push(json!({"type":"table","headers":["教学班编号","状态"],"rows":rows}));
+            if has_unconfirmed {
+                nodes.push(notice("warning", "请核对学校的已选记录。"));
+            }
         }
-        json!({"protocol":1,"type":"plugin.view","view":{"protocol":1,"title":"选课助手","showTitle":false,"nodes":nodes}})
     }
 }
 
@@ -406,7 +410,7 @@ fn phase_label(phase: &str) -> &str {
         "cancelling" => "正在取消计划",
         "credit-limit" => "学校返回学分超限",
         "blocked" | "stopped" => "计划已停止",
-        "" | "idle" => "当前没有执行中的计划",
+        "idle" => "当前没有执行中的计划",
         _ => "状态待核对",
     }
 }
@@ -421,11 +425,15 @@ fn status_label(status: &str) -> &str {
         "conflict" => "时间冲突",
         "schedule-unknown" => "排课待核对",
         "credit-limit" => "学分超限",
-        "uncertain" | "unconfirmed" | "unknown" => "结果待核对",
         "rejected" => "学校拒绝选课",
         "skipped" => "已跳过",
+        _ if unconfirmed(status) => "结果待核对",
         _ => "状态待核对",
     }
+}
+
+fn unconfirmed(status: &str) -> bool {
+    matches!(status, "uncertain" | "unconfirmed" | "unknown")
 }
 
 fn valid_id(id: &str) -> bool {

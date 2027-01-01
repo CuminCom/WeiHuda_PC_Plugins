@@ -2,6 +2,6 @@
   "id": "hnu-course-enrollment",
   "min_host_version": "1.0.9",
   "publisher": "微湖大项目维护者",
-  "summary": "按教学班编号整理选课清单、优先级和备注，确认计划后查看执行进度及学校回执。",
+  "summary": "按教学班清单定时选课，查看执行进度和学校回执。",
   "category": "校园服务"
 }
